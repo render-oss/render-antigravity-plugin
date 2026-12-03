@@ -1,0 +1,60 @@
+name: Sync skills
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-render-skills
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Import the current public skills
+        id: sync
+        shell: bash
+        run: |
+          previous=$(cat upstream-skills.lock)
+          current=$(git ls-remote --exit-code https://github.com/render-oss/skills.git refs/heads/main | cut -f1)
+          tools/sync-skills "$current"
+          git add -A -- skills upstream-skills.lock LICENSE
+          if git diff --cached --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            echo 'The plugin already contains the latest published skills.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+          {
+            printf 'Sync Render skills from `%s` to `%s`.\n\n' "$previous" "$current"
+            printf '[Review the upstream changes](https://github.com/render-oss/skills/compare/%s...%s)\n\n' "$previous" "$current"
+            git diff --cached --no-renames --name-only -- skills/ | cut -d/ -f2 | sort -u | sed 's/^/- /'
+          } > "$RUNNER_TEMP/sync-body.md"
+
+      # Run the same checks here so bot-created changes get validated before publication.
+      - if: steps.sync.outputs.changed == 'true'
+        uses: ./.github/actions/validate-plugin
+
+      - name: Reconcile the skills sync pull request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          branch: automation/sync-render-skills
+          delete-branch: true
+          title: Sync public Render skills
+          commit-message: Sync public Render skills
+          body-path: ${{ runner.temp }}/sync-body.md
+          add-paths: |
+            skills/
+            upstream-skills.lock
+            LICENSE

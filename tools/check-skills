@@ -1,0 +1,77 @@
+#!/usr/bin/env ruby
+# Check the local references used by the Render skills, without executing their contents.
+require "pathname"
+require "uri"
+require "yaml"
+
+def check_frontmatter(skill)
+  file = skill / "SKILL.md"
+  header = file.read[/\A---\r?\n(.*?)\r?\n---(?:\r?\n|\z)/m, 1]
+  raise "#{file}: missing YAML frontmatter" unless header
+  fields = YAML.safe_load(header)
+  name = skill.basename.to_s
+  unless fields.is_a?(Hash) && fields["name"] == name && name.match?(/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/) && name.size <= 64
+    raise "#{file}: frontmatter name must match its lowercase, kebab-case folder name (up to 64 characters)"
+  end
+  description = fields["description"]
+  unless description.is_a?(String) && description.strip.length.between?(1, 1024)
+    raise "#{file}: expected a description of 1 to 1024 characters"
+  end
+rescue Psych::Exception => error
+  raise "#{file}: #{error.message}"
+end
+
+def check_target(root, file, line, target)
+  return if target.match?(%r{\A(?:[a-z][a-z0-9+.-]*:|//|#)}i)
+  path = URI::DEFAULT_PARSER.unescape(target.split(/[?#]/, 2).first.to_s)
+  return if path.empty?
+  resolved = (file.dirname / path).realpath
+  return if resolved == root || resolved.to_s.start_with?(root.to_s + File::SEPARATOR)
+  raise "#{file}:#{line}: link escapes the bundled skills: #{target}"
+rescue Errno::ENOENT, Errno::ENOTDIR
+  raise "#{file}:#{line}: missing local link target: #{target}"
+end
+
+def check_links(root, file)
+  fence = nil
+  file.each_line.with_index(1) do |line, number|
+    marker = line[/\A {0,3}(`{3,}|~{3,})/, 1]
+    if fence
+      fence = nil if marker && marker.start_with?(fence) && line.strip == marker
+      next
+    elsif marker
+      fence = marker
+      next
+    end
+    # Check inline Markdown destinations and the literal reference paths used in skill tables.
+    line.scan(/\]\(\s*(?:<([^>]+)>|([^\s)]+))(?:\s+["'][^)]*["'])?\s*\)/) do |angle, bare|
+      check_target(root, file, number, angle || bare)
+    end
+    if file.basename.to_s == "SKILL.md"
+      line.scan(%r{`((?:references|assets|fixtures|scripts)/[\w./#%-]+)`}) do |match|
+        check_target(root, file, number, match.first)
+      end
+    end
+  end
+end
+
+begin
+  abort "Usage: tools/check-skills [SKILLS_DIRECTORY]" if ARGV.length > 1
+  root = Pathname(ARGV.first || File.expand_path("../skills", __dir__)).realpath
+  skills = root.children.sort
+  raise "#{root}: no skills found" if skills.empty?
+  skills.each do |skill|
+    raise "#{skill}: expected a skill directory" unless skill.directory?
+    files = skill.find.to_a
+    # Keep the release self-contained, including when installed from a zip on Windows.
+    symlink = files.find(&:symlink?)
+    raise "#{symlink}: symbolic link in skill payload" if symlink
+    check_frontmatter(skill)
+    files.each do |file|
+      check_links(root, file) if file.file? && file.extname == ".md"
+    end
+  end
+  puts "Validated #{skills.length} skills and their local references."
+rescue StandardError => error
+  abort error.message
+end

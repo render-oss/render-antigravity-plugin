@@ -1,0 +1,112 @@
+#!/usr/bin/env ruby
+# Mirror complete skill directories and the license from an exact upstream commit.
+require "optparse"
+require "pathname"
+require "tmpdir"
+
+ROOT = Pathname(__dir__).parent.realpath
+LOCK = ROOT / "upstream-skills.lock"
+UPSTREAM = "https://github.com/render-oss/skills.git"
+PAYLOAD = %w[skills LICENSE].freeze
+
+def git(directory, *args)
+  system("git", "-C", directory.to_s, "-c", "core.autocrlf=false", *args, exception: true)
+end
+
+def stage_revision(temp, source, sha)
+  checkout = temp / "checkout"
+  checkout.mkdir
+  git(checkout, "init", "--quiet")
+  git(checkout, "fetch", "--quiet", "--no-tags", "--depth=1", source, sha)
+  git(checkout, "checkout", "--quiet", sha, "--", "LICENSE", "skills")
+  raise "Expected upstream LICENSE to be a regular file" unless (checkout / "LICENSE").file? && !(checkout / "LICENSE").symlink?
+
+  staged = temp / "staged"
+  staged.mkdir
+  (staged / "skills").mkdir
+  (checkout / "skills").children.sort.each do |skill|
+    next unless skill.directory? && (skill / "SKILL.md").file?
+    skill.rename(staged / "skills" / skill.basename)
+  end
+  (checkout / "LICENSE").rename(staged / "LICENSE")
+  (staged / LOCK.basename).write(sha + "\n")
+  system((ROOT / "tools/check-skills").to_s, (staged / "skills").to_s, exception: true)
+  staged
+end
+
+def same_payload?(staged)
+  PAYLOAD.all? do |name|
+    next false unless (ROOT / name).exist?
+    # Git's comparison includes file contents, paths and executable bits.
+    same = system("git", "-c", "core.fileMode=true", "diff", "--no-index", "--quiet",
+                  "--no-ext-diff", "--no-textconv", "--", (ROOT / name).to_s, (staged / name).to_s)
+    raise "Cannot compare #{name}" unless [0, 1].include?($?.exitstatus)
+    same
+  end
+end
+
+def matches_pin?(temp, source, sha)
+  return false unless LOCK.file?
+  pin = LOCK.read.strip
+  return true if pin == sha
+  return false unless pin.match?(/\A[0-9a-f]{40}\z/)
+
+  # If an earlier update was interrupted before writing the lock, the local files can
+  # already match the candidate. Skip a lock update only if the old pin reproduces them.
+  previous = temp / "pinned"
+  previous.mkdir
+  same_payload?(stage_revision(previous, source, pin))
+end
+
+def install_payload(staged, temp)
+  backup = temp / "previous"
+  backup.mkdir
+  installed = []
+  begin
+    PAYLOAD.each do |name|
+      destination = ROOT / name
+      destination.rename(backup / name) if destination.exist? || destination.symlink?
+      (staged / name).rename(destination)
+      installed << destination
+    end
+    # Write the lock last. A retry after interruption can recover from the prior pin.
+    (staged / LOCK.basename).rename(LOCK)
+  rescue StandardError, Interrupt
+    installed.each { |path| path.rename(staged / path.basename) }
+    backup.children.each { |path| path.rename(ROOT / path.basename) }
+    raise
+  end
+end
+
+begin
+  source = UPSTREAM
+  check = false
+  parser = OptionParser.new do |opts|
+    opts.banner = "Usage: tools/sync-skills [FULL_COMMIT_SHA] [--source PATH] [--check]"
+    opts.on("--source PATH", "Read the commit from a local upstream clone") { |path| source = Pathname(path).realpath.to_s }
+    opts.on("--check", "Check the current payload without replacing it") { check = true }
+  end
+  parser.parse!
+  raise parser.to_s if ARGV.length > 1
+
+  File.open(ROOT) do |directory|
+    directory.flock(check ? File::LOCK_SH : File::LOCK_EX)
+    sha = ARGV.first || LOCK.read.strip
+    raise "Expected a full 40-character Git commit SHA" unless sha.match?(/\A[0-9a-f]{40}\z/)
+    # Keeping the staging directory beside the destination makes renames local to one filesystem.
+    Dir.mktmpdir(".sync-skills-", check ? nil : ROOT.to_s) do |dir|
+      temp = Pathname(dir)
+      staged = stage_revision(temp, source, sha)
+      if same_payload?(staged) && matches_pin?(temp, source, sha)
+        puts "Skills and license already match #{sha}."
+      elsif check
+        raise "Vendored skills or LICENSE differ from #{sha}. Run tools/sync-skills to regenerate."
+      else
+        install_payload(staged, temp)
+        puts "Synced skills and license from render-oss/skills@#{sha}."
+      end
+    end
+  end
+rescue StandardError => error
+  abort error.message
+end
