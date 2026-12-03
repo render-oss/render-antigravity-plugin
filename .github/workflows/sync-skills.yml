@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
   group: sync-render-skills
@@ -32,29 +31,42 @@ jobs:
           git add -A -- skills upstream-skills.lock LICENSE
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
-            echo 'The plugin already contains the latest published skills.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'The default branch already contains the latest published skills. No branch update is needed.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
+            {
+              printf 'Sync Render skills from `%s` to `%s`.\n\n' "$previous" "$current"
+              printf '[Review the upstream changes](https://github.com/render-oss/skills/compare/%s...%s)\n\n' "$previous" "$current"
+              git diff --cached --no-renames --name-only -- skills/ | cut -d/ -f2 | sort -u | sed 's/^/- /'
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
-          {
-            printf 'Sync Render skills from `%s` to `%s`.\n\n' "$previous" "$current"
-            printf '[Review the upstream changes](https://github.com/render-oss/skills/compare/%s...%s)\n\n' "$previous" "$current"
-            git diff --cached --no-renames --name-only -- skills/ | cut -d/ -f2 | sort -u | sed 's/^/- /'
-          } > "$RUNNER_TEMP/sync-body.md"
 
       # Run the same checks here so bot-created changes get validated before publication.
       - if: steps.sync.outputs.changed == 'true'
         uses: ./.github/actions/validate-plugin
 
-      - name: Reconcile the skills sync pull request
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
-        with:
-          branch: automation/sync-render-skills
-          delete-branch: true
-          title: Sync public Render skills
-          commit-message: Sync public Render skills
-          body-path: ${{ runner.temp }}/sync-body.md
-          add-paths: |
-            skills/
-            upstream-skills.lock
-            LICENSE
+      - name: Update the review branch and provide a pull request link
+        if: steps.sync.outputs.changed == 'true'
+        shell: bash
+        env:
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          SYNC_BRANCH: automation/sync-render-skills
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git --hostname github.com
+          ref="refs/heads/$SYNC_BRANCH"
+          previous_tip=$(git ls-remote --heads origin "$ref" | cut -f1)
+          if [[ -n "$previous_tip" ]]; then
+            git fetch --quiet --no-tags --depth=1 origin "$previous_tip"
+          fi
+          if [[ -n "$previous_tip" ]] && git diff --cached --quiet "$previous_tip" -- skills upstream-skills.lock LICENSE; then
+            echo 'The review branch already contains this update.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Sync public Render skills"
+            # An empty expected tip allows creation only. Otherwise preserve concurrent pushes.
+            git push --force-with-lease="$ref:$previous_tip" origin "HEAD:$ref"
+            echo 'Updated the skills review branch.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          printf '\n[Review the changes and open a pull request](%s/%s/compare/%s...%s?expand=1)\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$BASE_BRANCH" "$SYNC_BRANCH" >> "$GITHUB_STEP_SUMMARY"

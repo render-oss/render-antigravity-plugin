@@ -39,7 +39,7 @@ Add the issued **public client ID** as `mcpServers.render.oauth.clientId` in `mc
 
 ## Maintain the skills
 
-The plugin vendors each complete skill directory from the `render-oss/skills` revision in `upstream-skills.lock`. Make shared skill changes upstream so the next sync can bring them here. The daily sync workflow proposes updates in a pull request and can also be run manually from GitHub Actions.
+The plugin vendors each complete skill directory from the `render-oss/skills` revision in `upstream-skills.lock`. Make shared skill changes upstream so the next sync can bring them here. The [Sync skills workflow](https://github.com/render-oss/render-antigravity-plugin/actions/workflows/sync-skills.yml) runs daily and on demand. When the payload changes, it validates the update, pushes `automation/sync-render-skills`, and adds a **Review the changes and open a pull request** link to the run summary. A maintainer opens the PR. Later syncs update that same branch. The [validation workflow](https://github.com/render-oss/render-antigravity-plugin/actions/workflows/validate.yml) publishes the tested plugin ZIP as a run artifact.
 
 ```sh
 # Reproduce the locked import and verify the vendored files.
