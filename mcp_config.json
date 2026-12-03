@@ -1,7 +1,10 @@
 {
   "mcpServers": {
     "render": {
-      "url": "https://mcp.render.com/mcp"
+      "url": "https://mcp.render.com/mcp",
+      "oauth": {
+        "clientId": "antigravity"
+      }
     }
   }
 }
