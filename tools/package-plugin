@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_FILES = ("plugin.json", "mcp_config.json", "README.md", "LICENSE")
-COMPONENT_DIRS = ("assets", "skills")
+COMPONENT_DIRS = ("assets", "skills", "shared/references")
 
 
 def validate(target):
@@ -31,6 +31,8 @@ def write_bundle(target):
     paths = [ROOT / name for name in ROOT_FILES]
     for name in COMPONENT_DIRS:
         directory = ROOT / name
+        if name == "shared/references" and not directory.exists():
+            continue
         if directory.is_symlink() or not directory.is_dir():
             raise SystemExit(f"Expected a directory at {directory}")
         paths.extend(sorted(directory.rglob("*")))
@@ -69,6 +71,10 @@ def main():
         write_bundle(candidate)
         if validate(candidate) != components:
             raise SystemExit("ZIP component inventory differs from the source plugin")
+        extracted = Path(staging) / "extracted"
+        with zipfile.ZipFile(candidate) as archive:
+            archive.extractall(extracted)
+        subprocess.run([ROOT / "tools/check-skills", extracted / "skills"], check=True)
         os.replace(candidate, output)
     print(f"Validated {output} with {expected_skills} skills and one MCP server.")
 
