@@ -2,19 +2,12 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "render",
   "displayName": "Render",
-  "version": "0.1.1",
-  "description": "Plan deployments with Render Blueprints, diagnose failed builds, and inspect service logs and metrics in your Render workspace.",
-  "logo": "assets/logo.svg",
+  "version": "0.1.3",
+  "description": "Deploy apps on Render, troubleshoot builds, and inspect service logs and metrics.",
   "author": {
     "name": "Render",
     "url": "https://render.com"
   },
-  "homepage": "https://render.com/docs/llm-support",
-  "license": "MIT",
-  "keywords": ["render", "deployments", "blueprints", "postgres", "monitoring"],
-  "suggestedPrompts": [
-    "Draft a Render Blueprint for this repository.",
-    "List services in my Render workspace.",
-    "Explain the latest failed deploy for my service."
-  ]
+  "logo": "assets/logo.svg",
+  "license": "MIT"
 }
