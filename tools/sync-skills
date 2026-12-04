@@ -7,7 +7,7 @@ require "tmpdir"
 ROOT = Pathname(__dir__).parent.realpath
 LOCK = ROOT / "upstream-skills.lock"
 UPSTREAM = "https://github.com/render-oss/skills.git"
-PAYLOAD = %w[skills LICENSE].freeze
+PAYLOAD = %w[skills shared/references LICENSE].freeze
 
 def git(directory, *args)
   system("git", "-C", directory.to_s, "-c", "core.autocrlf=false", *args, exception: true)
@@ -31,12 +31,18 @@ def stage_revision(temp, source, sha)
   (checkout / "LICENSE").rename(staged / "LICENSE")
   (staged / LOCK.basename).write(sha + "\n")
   system((ROOT / "tools/check-skills").to_s, (staged / "skills").to_s, exception: true)
+  exporter = ROOT / "scripts/share-references.ts"
+  if exporter.file?
+    system("node", exporter.to_s, staged.to_s, exception: true)
+    system((ROOT / "tools/check-skills").to_s, (staged / "skills").to_s, exception: true)
+  end
   staged
 end
 
 def same_payload?(staged)
   PAYLOAD.all? do |name|
-    next false unless (ROOT / name).exist?
+    next true if name == "shared/references" && !(ROOT / name).exist? && !(staged / name).exist?
+    next false unless (ROOT / name).exist? && (staged / name).exist?
     # Git's comparison includes file contents, paths and executable bits.
     same = system("git", "-c", "core.fileMode=true", "diff", "--no-index", "--quiet",
                   "--no-ext-diff", "--no-textconv", "--", (ROOT / name).to_s, (staged / name).to_s)
@@ -62,18 +68,25 @@ def install_payload(staged, temp)
   backup = temp / "previous"
   backup.mkdir
   installed = []
+  backups = []
   begin
     PAYLOAD.each do |name|
       destination = ROOT / name
-      destination.rename(backup / name) if destination.exist? || destination.symlink?
+      if destination.exist? || destination.symlink?
+        (backup / name).dirname.mkpath
+        destination.rename(backup / name)
+        backups << name
+      end
+      next unless (staged / name).exist?
+      destination.dirname.mkpath
       (staged / name).rename(destination)
-      installed << destination
+      installed << name
     end
     # Write the lock last. A retry after interruption can recover from the prior pin.
     (staged / LOCK.basename).rename(LOCK)
   rescue StandardError, Interrupt
-    installed.each { |path| path.rename(staged / path.basename) }
-    backup.children.each { |path| path.rename(ROOT / path.basename) }
+    installed.reverse_each { |name| (ROOT / name).rename(staged / name) }
+    backups.reverse_each { |name| (backup / name).rename(ROOT / name) }
     raise
   end
 end
@@ -89,6 +102,7 @@ begin
   parser.parse!
   raise parser.to_s if ARGV.length > 1
 
+  raise "Symbolic link in shared references" if (ROOT / "shared").symlink? || (ROOT / "shared/references").symlink?
   File.open(ROOT) do |directory|
     directory.flock(check ? File::LOCK_SH : File::LOCK_EX)
     sha = ARGV.first || LOCK.read.strip

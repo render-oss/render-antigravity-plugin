@@ -21,6 +21,10 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
       - name: Import the current public skills
         id: sync
         shell: bash
@@ -29,6 +33,8 @@ jobs:
           current=$(git ls-remote --exit-code https://github.com/render-oss/skills.git refs/heads/main | cut -f1)
           tools/sync-skills "$current"
           git add -A -- skills upstream-skills.lock LICENSE
+          git add -u -- .
+          if [[ -d shared/references ]]; then git add -- shared/references; fi
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
             echo 'The default branch already contains the latest published skills. No branch update is needed.' >> "$GITHUB_STEP_SUMMARY"
