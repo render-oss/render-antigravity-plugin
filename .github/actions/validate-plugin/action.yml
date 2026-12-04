@@ -24,36 +24,28 @@ runs:
       with:
         node-version: '24'
 
+    - name: Install and type-check the maintainer tools
+      shell: bash
+      run: |
+        npm ci --prefix tools --ignore-scripts
+        npm run --prefix tools typecheck
+
     - name: Check skills against the pinned upstream commit
       shell: bash
       run: tools/sync-skills --check
 
     - name: Exercise sync updates and rejected imports
       shell: bash
-      run: python3 tests/test_sync_skills.py
+      run: npm test --prefix tools
 
     - name: Build and validate the release ZIP
       shell: bash
       run: tools/package-plugin "$RUNNER_TEMP/render-plugin.zip"
 
-    - name: Test installation on the runner
+    - name: Test installation from the release ZIP
       shell: bash
       run: |
-        agy plugin install .
+        unzip -q "$RUNNER_TEMP/render-plugin.zip" -d "$RUNNER_TEMP/render-plugin-install"
+        agy plugin install "$RUNNER_TEMP/render-plugin-install"
         agy plugin list --json > "$RUNNER_TEMP/installed-plugins.json"
-        python3 - "$RUNNER_TEMP/installed-plugins.json" <<'PY'
-        import json
-        import sys
-        from pathlib import Path
-
-        manifest = json.loads(Path("plugin.json").read_text())
-        plugins = json.loads(Path(sys.argv[1]).read_text())
-        installed = [plugin for plugin in plugins if plugin["name"] == manifest["name"]]
-        expected = sorted(path.parent.name for path in Path("skills").glob("*/SKILL.md"))
-        assert len(installed) == 1, plugins
-        plugin = installed[0]
-        assert plugin["version"] == manifest["version"] and plugin["enabled"], plugin
-        assert sorted(plugin["skills"]) == expected, plugin
-        assert len(plugin["mcpServers"]) == 1, plugin
-        print(f"Verified {plugin['name']} {plugin['version']} with {len(expected)} installed skills.")
-        PY
+        node tests/check-install.ts "$RUNNER_TEMP/installed-plugins.json"

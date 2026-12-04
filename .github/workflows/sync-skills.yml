@@ -25,6 +25,8 @@ jobs:
         with:
           node-version: '24'
 
+      - run: npm ci --prefix tools --ignore-scripts
+
       - name: Import the current public skills
         id: sync
         shell: bash
