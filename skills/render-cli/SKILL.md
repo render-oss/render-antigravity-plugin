@@ -74,13 +74,8 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Install Render CLI
-        run: |
-          curl --fail-with-body --silent --show-error --location \
-            https://raw.githubusercontent.com/render-oss/cli/refs/heads/main/bin/install.sh \
-            --output /tmp/install-render-cli.sh
-          sudo sh /tmp/install-render-cli.sh
-          render --version
+      # Add a step that installs the Render CLI on the runner, following
+      # https://render.com/docs/cli#1-install-or-upgrade
       - name: Deploy
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
