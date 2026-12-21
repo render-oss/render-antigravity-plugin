@@ -73,7 +73,7 @@ npm ls @renderinc/sdk
 If the Render CLI is not installed:
 
 - macOS: `brew install render`
-- Linux/macOS: `curl -fsSL https://raw.githubusercontent.com/render-oss/cli/main/bin/install.sh | sh` (installs to `~/.local/bin/render`; add `export PATH="$HOME/.local/bin:$PATH"` if `render` is not on `PATH`)
+- Linux/macOS: follow the [Render CLI installation instructions](https://render.com/docs/cli#1-install-or-upgrade).
 - Windows: download the executable from the [CLI releases page](https://github.com/render-oss/cli/releases/)
 
 Use the source that matches the question:
